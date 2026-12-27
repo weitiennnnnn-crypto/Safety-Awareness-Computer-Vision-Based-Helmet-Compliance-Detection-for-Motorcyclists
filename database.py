@@ -70,35 +70,209 @@ def log_activity(action, description=""):
         write_log(cursor, action, description)
 
 
-# --- Accounts ---
+# --- Accounts (FR12, BR8, BR16) ---
+# There are two roles. Both can use every page; only an Admin can manage accounts and edit risk rules.
+# The checks are done here as well as in the pages, so a button that was left visible by mistake still can't do it.
+
+ADMIN = "Admin"
+OPERATOR = "Operator"
+ROLES = (ADMIN, OPERATOR)
+
+USERNAME_PATTERN = re.compile(r"[A-Za-z0-9_.]{3,50}")
+MIN_PASSWORD_LENGTH = 8
+
+# Set when someone logs in.
+current_role = None
+
+
+class AccountError(Exception):
+    """An account change that breaks a rule. The message is shown to the user as it is."""
+
 
 def hash_password(plain_password):
     return bcrypt.hashpw(plain_password.encode(), bcrypt.gensalt()).decode()
 
 
+def check_password_rules(password, confirm_password):
+    if len(password) < MIN_PASSWORD_LENGTH or not re.search(r"[A-Za-z]", password) or not re.search(r"[0-9]", password):
+        return "Password must have at least 8 characters, with at least one letter and one number."
+    if len(password.encode()) > 72:
+        return "Password is too long (up to 72 characters)."
+    if password != confirm_password:
+        return "Passwords do not match."
+    return None
+
+
+def validate_account(username, password, confirm_password, password_required=True, except_user_id=None):
+    """Checks an account before it is saved. Returns an error message, or None.
+    When password_required is False, both password boxes may be left empty to keep the old password."""
+    if not username:
+        return "Username is required."
+    if not USERNAME_PATTERN.fullmatch(username):
+        return "Username must be 3–50 characters: letters, numbers, dots or underscores only."
+    if password or confirm_password or password_required:
+        if not password or not confirm_password:
+            return "Enter the password in both boxes."
+        error = check_password_rules(password, confirm_password)
+        if error:
+            return error
+    if username_taken(username, except_user_id):
+        return "This username is already taken."
+    return None
+
+
+def username_taken(username, except_user_id=None):
+    with transaction() as cursor:
+        cursor.execute("SELECT 1 FROM user_account WHERE username = %s AND user_id <> %s",
+                       (username, except_user_id or 0))
+        return cursor.fetchone() is not None
+
+
+def has_accounts():
+    """False only on a brand-new installation, before the first Admin has been set up."""
+    with transaction() as cursor:
+        cursor.execute("SELECT COUNT(*) AS total FROM user_account")
+        return cursor.fetchone()["total"] > 0
+
+
+def create_first_admin(username, password):
+    """First-run setup: the first account is always an Admin. Refused once any account exists,
+    so after setup nobody can make an account without an Admin."""
+    with transaction() as cursor:
+        cursor.execute("SELECT COUNT(*) AS total FROM user_account FOR UPDATE")
+        if cursor.fetchone()["total"] > 0:
+            raise AccountError("MotoPro is already set up. Ask an Admin to create an account for you.")
+        cursor.execute("INSERT INTO user_account (username, password_hash, role) VALUES (%s, %s, %s)",
+                       (username, hash_password(password), ADMIN))
+        cursor.execute("INSERT INTO activity_log (user_id, action, description) VALUES (%s, %s, %s)",
+                       (cursor.lastrowid, "setup", f"First Admin: {username}"))
+
+
 def verify_login(username, password):
-    """Returns {"user_id", "username"} when the password is right, otherwise None."""
-    global current_user_id
+    """Returns {"user_id", "username", "role"} when the password is right, otherwise None."""
+    global current_user_id, current_role
     if len(password.encode()) > 72:  # bcrypt can't check anything longer, and no saved password is
         return None
     with transaction() as cursor:
-        cursor.execute("SELECT user_id, username, password_hash FROM user_account WHERE username = %s", (username,))
+        cursor.execute("SELECT user_id, username, password_hash, role FROM user_account WHERE username = %s", (username,))
         user = cursor.fetchone()
         if user is None or not bcrypt.checkpw(password.encode(), user["password_hash"].encode()):
             return None
-        current_user_id = user["user_id"]
+        current_user_id, current_role = user["user_id"], user["role"]
         write_log(cursor, "login", username)
-    return {"user_id": user["user_id"], "username": user["username"]}
+    return {"user_id": user["user_id"], "username": user["username"], "role": user["role"]}
 
 
 def logout():
-    global current_user_id
+    global current_user_id, current_role
     try:
         if current_user_id is not None:
             log_activity("logout")
     finally:
-        current_user_id = None
+        current_user_id, current_role = None, None
 
+
+def require_admin(cursor):
+    """Reads the role from the database (not from memory), so a user who was just made an Operator
+    by another Admin can't keep using Admin actions."""
+    global current_role
+    cursor.execute("SELECT role FROM user_account WHERE user_id = %s", (current_user_id,))
+    row = cursor.fetchone()
+    current_role = row["role"] if row else None
+    if current_role != ADMIN:
+        raise AccountError("Only an Admin can do this.")
+
+
+def count_admins(cursor):
+    # FOR UPDATE locks the Admin rows until the change is saved, so two Admins
+    # demoting each other at the same moment can't leave the system with no Admin.
+    cursor.execute("SELECT user_id FROM user_account WHERE role = %s FOR UPDATE", (ADMIN,))
+    return len(cursor.fetchall())
+
+
+def get_account(cursor, user_id):
+    cursor.execute("SELECT user_id, username, role FROM user_account WHERE user_id = %s", (user_id,))
+    account = cursor.fetchone()
+    if account is None:
+        raise AccountError("This account no longer exists. The list has been refreshed.")
+    return account
+
+
+def list_accounts():
+    with transaction() as cursor:
+        cursor.execute("SELECT user_id, username, role, created_at FROM user_account ORDER BY created_at, user_id")
+        return cursor.fetchall()
+
+
+def add_account(username, password, role):
+    if role not in ROLES:
+        raise AccountError("Choose Admin or Operator.")
+    with transaction() as cursor:
+        require_admin(cursor)
+        cursor.execute("INSERT INTO user_account (username, password_hash, role) VALUES (%s, %s, %s)",
+                       (username, hash_password(password), role))
+        write_log(cursor, "add_account", f"{username} ({role})")
+
+
+def update_account(user_id, username, new_password=""):
+    """An Admin changes another account's username, or resets its password. Blank password = keep it."""
+    with transaction() as cursor:
+        require_admin(cursor)
+        old = get_account(cursor, user_id)
+        cursor.execute("UPDATE user_account SET username = %s WHERE user_id = %s", (username, user_id))
+        changes = [f"renamed to {username}"] if username != old["username"] else []
+        if new_password:
+            cursor.execute("UPDATE user_account SET password_hash = %s WHERE user_id = %s",
+                           (hash_password(new_password), user_id))
+            changes.append("password reset")
+        write_log(cursor, "edit_account", f"{old['username']}: {', '.join(changes) or 'no change'}")
+
+
+def change_role(user_id, role):
+    """Make admin / Make operator. At least one Admin must always remain (M39)."""
+    global current_role
+    if role not in ROLES:
+        raise AccountError("Choose Admin or Operator.")
+    with transaction() as cursor:
+        require_admin(cursor)
+        account = get_account(cursor, user_id)
+        if account["role"] == ADMIN and role == OPERATOR and count_admins(cursor) <= 1:
+            raise AccountError("At least one Admin must remain. Make another account an Admin first.")
+        cursor.execute("UPDATE user_account SET role = %s WHERE user_id = %s", (role, user_id))
+        write_log(cursor, "change_role", f"{account['username']}: {account['role']} to {role}")
+    if user_id == current_user_id:
+        current_role = role
+
+
+def delete_account(user_id):
+    """Their notes, count checks and log entries are kept, with an empty user (ON DELETE SET NULL)."""
+    if user_id == current_user_id:
+        raise AccountError("You can't delete your own account.")
+    with transaction() as cursor:
+        require_admin(cursor)
+        account = get_account(cursor, user_id)
+        if account["role"] == ADMIN and count_admins(cursor) <= 1:
+            raise AccountError("At least one Admin must remain. Make another account an Admin first.")
+        cursor.execute("DELETE FROM user_account WHERE user_id = %s", (user_id,))
+        write_log(cursor, "delete_account", f"{account['username']} ({account['role']})")
+
+
+def update_profile(current_password, username, new_password=""):
+    """My profile: anyone can change their own username or password, after typing their current password."""
+    with transaction() as cursor:
+        cursor.execute("SELECT username, password_hash FROM user_account WHERE user_id = %s", (current_user_id,))
+        me = cursor.fetchone()
+        if me is None:
+            raise AccountError("Your account no longer exists. Please log out.")
+        if len(current_password.encode()) > 72 or not bcrypt.checkpw(current_password.encode(), me["password_hash"].encode()):
+            raise AccountError("Current password is incorrect.")
+        cursor.execute("UPDATE user_account SET username = %s WHERE user_id = %s", (username, current_user_id))
+        changes = [f"renamed to {username}"] if username != me["username"] else []
+        if new_password:
+            cursor.execute("UPDATE user_account SET password_hash = %s WHERE user_id = %s",
+                           (hash_password(new_password), current_user_id))
+            changes.append("password changed")
+        write_log(cursor, "update_profile", f"{me['username']}: {', '.join(changes) or 'no change'}")
 
 # --- Counting and rates (these only look at the dict, not the database) ---
 
@@ -210,8 +384,9 @@ def validate_rules(texts):
 
 
 def save_rules(ranges):
-    """Records saved earlier keep their old risk level (FR8)."""
+    """Records saved earlier keep their old risk level (FR8). Admins only."""
     with transaction() as cursor:
+        require_admin(cursor)
         for level, (minimum, maximum) in ranges.items():
             cursor.execute("UPDATE risk_rule SET min_rate = %s, max_rate = %s WHERE risk_level = %s",
                            (minimum, maximum, level))
@@ -299,12 +474,12 @@ def load_children(cursor, records_by_id):
             "snapshot": read_snapshot(row["snapshot_image"]), "corrected": bool(row["is_corrected"]),
         })
 
-    cursor.execute(f"""SELECT n.note_id, n.media_id, n.note_text, n.created_at, u.username
+    cursor.execute(f"""SELECT n.note_id, n.media_id, n.reason, n.note_text, n.created_at, u.username
                        FROM review_note n LEFT JOIN user_account u ON u.user_id = n.user_id
                        WHERE n.media_id IN ({placeholders}) ORDER BY n.created_at""", ids)
     for row in cursor.fetchall():
         records_by_id[row["media_id"]]["notes"].append(
-            {"id": row["note_id"], "text": row["note_text"], "author": row["username"] or "Unknown user",
+            {"id": row["note_id"], "reason": row["reason"], "text": row["note_text"] or "", "author": row["username"] or "(deleted user)",
              "date": row["created_at"]})
 
 
@@ -328,6 +503,27 @@ def snapshot_bytes(image):
     return buffer.getvalue()
 
 
+def file_name_taken(file_name, except_media_id=None):
+    """True if another saved record already has this file name. MySQL compares it without caring
+    about capital letters, so "Junction.mp4" and "junction.mp4" count as the same name."""
+    with transaction() as cursor:
+        cursor.execute("SELECT 1 FROM media WHERE file_name = %s AND media_id <> %s",
+                       (file_name, except_media_id or 0))
+        return cursor.fetchone() is not None
+
+
+def unique_file_name(cursor, file_name):
+    """A new upload whose name is already used gets a number added: video.mp4 -> video (2).mp4."""
+    base, extension = os.path.splitext(file_name)
+    candidate, number = file_name, 2
+    while True:
+        cursor.execute("SELECT 1 FROM media WHERE file_name = %s", (candidate,))
+        if cursor.fetchone() is None:
+            return candidate
+        candidate = f"{base} ({number}){extension}"
+        number += 1
+
+
 def file_already_saved(file_hash):
     with transaction() as cursor:
         cursor.execute("SELECT 1 FROM media WHERE file_hash = %s", (file_hash,))
@@ -347,6 +543,7 @@ def add_record(record):
     detection_ids = []
 
     with transaction() as cursor:
+        record["file_name"] = unique_file_name(cursor, record["file_name"])
         cursor.execute("""
             INSERT INTO media (file_name, media_type, file_data, file_size, duration_sec, file_hash,
                                uploaded_at, total_motorcyclists, compliant_count, risk_level)
@@ -370,6 +567,7 @@ def add_record(record):
                 (event_ids[detection["event_no"]], detection["track_id"], detection["status"],
                  detection["confidence"], snapshot_bytes(detection["snapshot"])))
             detection_ids.append(cursor.lastrowid)
+        write_log(cursor, "save_upload", f"{record['file_name']}: {counts['compliant']} of {counts['total']} compliant")
 
     record["id"] = media_id
     for event in record["events"]:
@@ -436,40 +634,52 @@ def remove_detection(record, detection):
 
 
 def save_manual_count(record, motorcyclists, compliant):
+    action = "edit_count_check" if record["manual_count"] else "add_count_check"
     with transaction() as cursor:
         cursor.execute("""
             INSERT INTO manual_check (media_id, user_id, actual_total, actual_compliant) VALUES (%s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), actual_total = VALUES(actual_total),
                                     actual_compliant = VALUES(actual_compliant)""",
             (record["id"], current_user_id, motorcyclists, compliant))
+        write_log(cursor, action, f"{record['file_name']}: {compliant} of {motorcyclists} compliant")
     record["manual_count"] = {"motorcyclists": motorcyclists, "compliant": compliant}
 
 
 def delete_manual_count(record):
     with transaction() as cursor:
         cursor.execute("DELETE FROM manual_check WHERE media_id = %s", (record["id"],))
+        write_log(cursor, "delete_count_check", record["file_name"])
     record["manual_count"] = None
 
 
-def add_note(record, text, author):
+# Why a note was written (review_note.reason). Text is required only for "Other".
+NOTE_REASONS = ("Riders hidden or overlapping", "Riders too far, small or blurry", "Helmet hard to see", "Other")
+NOTE_LIMIT = 200
+
+
+def add_note(record, reason, text, author):
     with transaction() as cursor:
-        cursor.execute("INSERT INTO review_note (media_id, user_id, note_text) VALUES (%s, %s, %s)",
-                       (record["id"], current_user_id, text))
+        cursor.execute("INSERT INTO review_note (media_id, user_id, reason, note_text) VALUES (%s, %s, %s, %s)",
+                       (record["id"], current_user_id, reason, text or None))
         note_id = cursor.lastrowid
         cursor.execute("SELECT created_at FROM review_note WHERE note_id = %s", (note_id,))
         created_at = cursor.fetchone()["created_at"]
-    record["notes"].append({"id": note_id, "text": text, "author": author, "date": created_at})
+        write_log(cursor, "add_note", f"{record['file_name']}: {reason}")
+    record["notes"].append({"id": note_id, "reason": reason, "text": text, "author": author, "date": created_at})
 
 
-def update_note(note, text):
+def update_note(record, note, reason, text):
     with transaction() as cursor:
-        cursor.execute("UPDATE review_note SET note_text = %s WHERE note_id = %s", (text, note["id"]))
-    note["text"] = text
+        cursor.execute("UPDATE review_note SET reason = %s, note_text = %s WHERE note_id = %s",
+                       (reason, text or None, note["id"]))
+        write_log(cursor, "edit_note", f"{record['file_name']}: note {note['id']}")
+    note["reason"], note["text"] = reason, text
 
 
 def delete_note(record, note):
     with transaction() as cursor:
         cursor.execute("DELETE FROM review_note WHERE note_id = %s", (note["id"],))
+        write_log(cursor, "delete_note", f"{record['file_name']}: note {note['id']} ({note['reason']})")
     record["notes"] = [saved for saved in record["notes"] if saved is not note]
 
 
@@ -493,6 +703,14 @@ def check_database():
             cursor.execute("SHOW COLUMNS FROM risk_rule LIKE 'meaning'")
             if cursor.fetchone() is None:
                 print("  risk_rule has no 'meaning' column -> run update_motopro.sql")
+            cursor.execute("SHOW COLUMNS FROM user_account LIKE 'role'")
+            if cursor.fetchone() is None:
+                print("  user_account has no 'role' column -> run migrate_dec2026.sql")
+            else:
+                cursor.execute("SELECT role, COUNT(*) AS total FROM user_account GROUP BY role")
+                roles = {row["role"]: row["total"] for row in cursor.fetchall()}
+                print(f"  Accounts: {roles.get('Admin', 0)} Admin, {roles.get('Operator', 0)} Operator"
+                      + ("  (none yet: the first person to open MotoPro sets up the Admin account)" if not roles else ""))
 
             cursor.execute("SHOW VARIABLES LIKE 'max_allowed_packet'")
             packet_mb = int(cursor.fetchone()["Value"]) / (1024 * 1024)

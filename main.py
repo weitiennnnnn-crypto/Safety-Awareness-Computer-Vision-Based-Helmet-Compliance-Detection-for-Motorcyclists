@@ -3,6 +3,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 import database
+from accounts_tab import open_profile
 from config import APP_TITLE
 from homepage import HomePage
 from livecampage import LiveCamPage
@@ -24,7 +25,8 @@ class App(ctk.CTk):
         self.geometry("1440x900")
         self.minsize(1280, 760)
 
-        self.current_user = None
+        self.current_user = None   # username of whoever is logged in
+        self.current_role = None   # "Admin" or "Operator"
         self.current_page = None
         self.previous_page = "home"
 
@@ -63,19 +65,32 @@ class App(ctk.CTk):
         self.current_page = page_key
         self.pages[page_key].pack(fill="both", expand=True)
         self.nav.set_active_tab(TAB_FOR_PAGE.get(page_key))
-        if page_key == "summary":
-            self.pages["summary"].refresh()
+        if page_key in ("summary", "login"):
+            self.pages[page_key].refresh()
 
     def go_back(self):
         self.show_page(self.previous_page)
 
-    def login(self, username):
-        self.current_user = username
-        self.nav.set_user(username)
+    def login(self, user):
+        self.current_user, self.current_role = user["username"], user["role"]
+        self.nav.set_user(self.current_user, self.current_role)
         self.show_page("summary")
 
+    def set_user(self, username, role):
+        """Called after My profile or a role change, so the header and the Summary tabs match the account."""
+        role_changed = role != self.current_role
+        self.current_user, self.current_role = username, role
+        self.nav.set_user(username, role)
+        if role_changed and self.current_page == "summary":
+            self.pages["summary"].refresh()
+            messagebox.showinfo(APP_TITLE, f"Your role is now {role}." +
+                                ("" if role == database.ADMIN else " Accounts and editing risk rules are for Admins only."))
+
+    def open_profile(self):
+        open_profile(self, self)
+
     def logout(self):
-        self.current_user = None
+        self.current_user, self.current_role = None, None
         self.nav.set_user(None)
         self.show_page("livecam")
         database.logout()
@@ -109,7 +124,7 @@ def main():
     if not database.RISK_RULES:
         messagebox.showerror(APP_TITLE, "The risk_rule table is empty. Import motopro.sql again.")
         return
-    ctk.set_appearance_mode("dark")
+    ctk.set_appearance_mode("light")
     App().mainloop()
 
 

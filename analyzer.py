@@ -244,14 +244,16 @@ def detect_helmets(frame):
     if "live" not in _models:
         _models["live"] = load_model(PEOPLE_MODEL_PATH)  # its own copy, because tracking keeps state
     people = read_boxes(run_model(_models["live"], frame, track=True, classes=[PERSON_CLASS]), PERSON_CLASS)
-    helmets, bare_heads = find_helmets(frame) if people else ([], [])
+    # Same helmet check as uploads: the helmet model looks at a close-up of each person's head,
+    # which is much more reliable than looking for a small helmet in the whole picture.
+    head_checks = check_heads(frame, people)
 
     annotated = frame.copy()
     with_helmet = 0
     recent_checks = {}
-    for person in people:
+    for person, head in zip(people, head_checks):
         checks = _live_history.get(person["track_id"], deque(maxlen=LIVE_SMOOTHING_FRAMES))
-        checks.append(head_check(person["box"], helmets, bare_heads))
+        checks.append(head)
         recent_checks[person["track_id"]] = checks
         wearing = majority_status(checks) == database.HELMET
         with_helmet += wearing

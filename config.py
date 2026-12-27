@@ -18,8 +18,8 @@ HELMET_MODEL_PATH = BASE_DIR / "models" / "helmet.pt"
 PERSON_CLASS = 0     # yolov8n.pt (standard COCO model): 0 = person
 MOTORBIKE_CLASS = 3  # yolov8n.pt: 3 = motorcycle
 RIDING_CLASS = 0     # person-motorbike.pt has one class: 0 = person-motorbike
-HELMET_CLASS = 0     # helmet.pt: 0 = helmet (its class names came out wrong, checked with: python analyzer.py photo.jpg)
-NO_HELMET_CLASS = 1  # helmet.pt: 1 = head without a helmet
+HELMET_CLASS = 0    # helmet.pt: 1 = helmet (its class names came out wrong, checked with: python analyzer.py photo.jpg)
+NO_HELMET_CLASS = 1  # helmet.pt: 0 = head without a helmet
 CONFIDENCE_THRESHOLD = 0.4  # detections less sure than this are ignored (FR2: adjustable). Used for the riding model and the live camera.
 PEOPLE_CONFIDENCE = 0.25    # uploads: lower for people and motorbikes, so small and far riders are still found
 HELMET_CONFIDENCE = 0.25    # uploads: helmet check on the close-up of each rider's head

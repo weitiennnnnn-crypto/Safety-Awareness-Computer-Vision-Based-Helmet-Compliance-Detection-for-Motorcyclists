@@ -18,7 +18,7 @@ class RiskRulesTab(ctk.CTkFrame):
         self.is_editing = False
         self.rate_inputs = {}
 
-        info_banner = ctk.CTkFrame(self, fg_color="#1a2d4a", corner_radius=12)
+        info_banner = ctk.CTkFrame(self, fg_color="#dbe8fd", corner_radius=12)
         info_banner.pack(fill="x")
         create_label(info_banner, "A lower compliance rate means a higher safety risk.", 18, "bold", ACCENT).pack(anchor="w", padx=30, pady=(22, 0))
         create_label(info_banner, "Each saved upload is classified using its compliance rate: compliant motorcyclists "
@@ -50,11 +50,18 @@ class RiskRulesTab(ctk.CTkFrame):
         card = self.rules_card
         clear(card)
 
+        can_edit = self.controller.current_role == database.ADMIN  # BR16: Operators can only view the rules
+        if not can_edit:
+            self.is_editing = False
+
         top = ctk.CTkFrame(card, fg_color="transparent")
         top.pack(fill="x", padx=30, pady=(24, 16))
         create_label(top, "Compliance thresholds", 20, "bold", TEXT).pack(side="left")
         if self.is_editing:
             create_badge(top, "Editing thresholds", "amber", width=170).pack(side="left", padx=30)
+        elif not can_edit:
+            create_badge(top, "View only", "neutral", width=110).pack(side="left", padx=30)
+            create_label(top, "Only an Admin can edit risk rules.", 12).pack(side="right")
         else:
             create_badge(top, "Current thresholds", "blue", width=170).pack(side="left", padx=30)
             create_button(top, "Edit rules", self.start_editing, width=160, height=42).pack(side="right")
@@ -125,6 +132,11 @@ class RiskRulesTab(ctk.CTkFrame):
         if error:
             self.message.show(error, "amber")
             return
-        database.save_rules(ranges)
+        try:
+            database.save_rules(ranges)
+        except database.AccountError:
+            # Another Admin made this user an Operator while they were editing.
+            self.controller.set_user(self.controller.current_user, database.current_role)
+            return
         self.is_editing = False
         self.refresh()

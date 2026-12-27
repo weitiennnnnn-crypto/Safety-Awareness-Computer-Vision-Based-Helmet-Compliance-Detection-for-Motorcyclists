@@ -102,13 +102,13 @@ class WorkspaceCard(ctk.CTkFrame):
         self.container.pack(fill="both", expand=True, padx=24, pady=20)
 
         create_label(self.container, badge_text, 10, color=ACCENT).pack(anchor="w")
-        create_label(self.container, title_text, 20, "bold", "#ffffff").pack(anchor="w", pady=(2, 0))
+        create_label(self.container, title_text, 20, "bold", TEXT).pack(anchor="w", pady=(2, 0))
         create_label(self.container, desc_text, 12, justify="left", wraplength=width - 60).pack(anchor="w", pady=(6, 0))
 
         # Packed from the bottom so the buttons line up even when the descriptions are different lengths.
         create_label(self.container, reminder_text, 10, color=MUTED).pack(side="bottom", anchor="w")
         self.action_btn = ctk.CTkButton(
             self.container, text=button_text, font=("Inter", 12, "bold"), text_color="#ffffff",
-            fg_color="#1f3b64", hover_color="#284b7d", height=40, corner_radius=8, cursor="hand2", command=command,
+            fg_color="#2f74f0", hover_color="#255fc7", height=40, corner_radius=8, cursor="hand2", command=command,
         )
         self.action_btn.pack(side="bottom", fill="x", pady=(0, 10))

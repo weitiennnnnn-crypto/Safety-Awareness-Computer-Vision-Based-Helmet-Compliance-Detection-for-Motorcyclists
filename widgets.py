@@ -6,35 +6,35 @@ import database
 
 from CTkDatePicker import CTkDatePicker
 
-BG = "#0b101a"
-NAV_BG = "#101826"
-CARD = "#121b29"
-BORDER = "#273448"
-INPUT_BG = "#0d1522"
-TABLE_HEAD = "#1a2538"
-SELECTED_ROW = "#1d3354"
-TEXT = "#f1f5fc"
-MUTED = "#9baac0"
-ACCENT = "#81b2fc"
-PRIMARY = "#4b8fff"
-PRIMARY_HOVER = "#3670d9"
-SECONDARY = "#1b293e"
-SECONDARY_HOVER = "#24364f"
+BG = "#eef4fc"              # page background (light blue)
+NAV_BG = "#ffffff"          # top bar
+CARD = "#ffffff"            # cards
+BORDER = "#d3e0f2"
+INPUT_BG = "#f5f8fd"        # text boxes, drop zone
+TABLE_HEAD = "#e6edf7"
+SELECTED_ROW = "#dbe8fd"
+TEXT = "#0f1e33"            # main text (dark navy)
+MUTED = "#5a6b85"           # grey text
+ACCENT = "#2f74f0"          # blue highlights
+PRIMARY = "#2f74f0"
+PRIMARY_HOVER = "#255fc7"
+SECONDARY = "#e6edf7"
+SECONDARY_HOVER = "#d3e0f2"
 
 # tone name: (text colour, background colour)
 TONES = {
-    "green": ("#4ad5a2", "#15352f"),
-    "red": ("#ff8f96", "#3a222d"),
-    "amber": ("#f5bb5c", "#3d3024"),
-    "blue": ("#81b2fc", "#1c3a66"),
-    "neutral": ("#c9d4e3", "#1a2538"),
+    "green": ("#127a55", "#dcf5ea"),
+    "red": ("#c2343f", "#fde3e5"),
+    "amber": ("#a8620a", "#fdf0d9"),
+    "blue": ("#1f5fd1", "#dbe8fd"),
+    "neutral": ("#4a5a73", "#e6edf7"),
 }
 RISK_TONES = {"Low": "green", "Medium": "amber", "High": "red"}
 
 BUTTON_STYLES = {
-    "primary": {"fg_color": PRIMARY, "hover_color": PRIMARY_HOVER, "text_color": TEXT},
+    "primary": {"fg_color": PRIMARY, "hover_color": PRIMARY_HOVER, "text_color": "#ffffff"},
     "secondary": {"fg_color": SECONDARY, "hover_color": SECONDARY_HOVER, "text_color": TEXT},
-    "danger": {"fg_color": "#3a222d", "hover_color": "#4a2a37", "text_color": "#ff8f96"},
+    "danger": {"fg_color": "#fde3e5", "hover_color": "#fbd0d4", "text_color": "#c2343f"},
 }
 
 SCROLL_STYLE = {
@@ -289,13 +289,25 @@ class Dialog(ctk.CTkToplevel):
     """A small pop-up form. validate(values) returns an error message, or None if everything is fine."""
 
     def __init__(self, parent, title, message="", fields=(), validate=None,
-                 confirm_text="Save", confirm_style="primary", multiline=False):
+                 confirm_text="Save", confirm_style="primary", multiline=False, secret_fields=(), option_fields=None,
+                 placeholders=None, footnote="", char_limit=None, on_option_change=None):
+        # secret_fields: the numbers (0, 1, 2...) of the fields whose typing is hidden, e.g. passwords.
+        # option_fields: {field number: [choices]} for fields picked from a drop-down, e.g. {1: ["Admin", "Operator"]}.
+        # placeholders: {field number: grey hint shown while the box is empty}.
+        # footnote: a small line under the last field.
+        # char_limit: for the multi-line box, a live "0 / 200" counter; Save is disabled while the text is too long.
+        # on_option_change(dialog, choice): called when a drop-down changes, e.g. to change a caption.
+        option_fields = option_fields or {}
+        placeholders = placeholders or {}
+        self.char_limit = char_limit
+        self.captions = []
         super().__init__(parent, fg_color=CARD)
         self.title(title)
         self.resizable(False, False)
         self.result = None
         self.validate = validate
         self.inputs = []
+        self.secret_fields = secret_fields
 
         body = ctk.CTkFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=28, pady=24)
@@ -303,34 +315,71 @@ class Dialog(ctk.CTkToplevel):
         if message:
             create_label(body, message, 12, wraplength=380, justify="left").pack(anchor="w", pady=(6, 0))
 
-        for caption, value in fields:
-            create_label(body, caption, 11).pack(anchor="w", pady=(14, 4))
-            if multiline:
+        self.counter_lbl = None
+        for number, (caption, value) in enumerate(fields):
+            caption_lbl = create_label(body, caption, 11)
+            caption_lbl.pack(anchor="w", pady=(14, 4))
+            self.captions.append(caption_lbl)
+            if number in option_fields:
+                command = (lambda choice: on_option_change(self, choice)) if on_option_change else None
+                box = ctk.CTkOptionMenu(
+                    body, values=list(option_fields[number]), width=380, height=38, corner_radius=8, font=font(12),
+                    fg_color=INPUT_BG, button_color=INPUT_BG, button_hover_color=SECONDARY,
+                    dropdown_fg_color=CARD, dropdown_hover_color=SECONDARY, text_color=TEXT,
+                    dropdown_text_color=TEXT, dropdown_font=font(12), command=command)
+                box.set(value)
+            elif multiline and number not in secret_fields:
                 box = ctk.CTkTextbox(body, width=380, height=130, fg_color=INPUT_BG, border_color=BORDER,
-                                     border_width=1, text_color=TEXT, font=font(12))
+                                     border_width=1, text_color=TEXT, font=font(12), wrap="word")
                 box.insert("1.0", value)
             else:
-                box = create_entry(body, width=380)
-                box.insert(0, value)
+                box = create_entry(body, placeholders.get(number, ""), width=380,
+                                   **({"show": "*"} if number in secret_fields else {}))
+                if value:  # inserting, even "", would hide the grey hint
+                    box.insert(0, value)
             box.pack(fill="x")
             self.inputs.append(box)
+            if isinstance(box, ctk.CTkTextbox) and char_limit:
+                self.counter_lbl = create_label(body, "", 11)
+                self.counter_lbl.pack(anchor="e", pady=(4, 0))
+                # Count after every key, and after paste or cut, which change the text without a key of their own.
+                for event in ("<KeyRelease>", "<<Paste>>", "<<Cut>>"):
+                    box.bind(event, lambda e: self.after_idle(self.update_counter), add="+")
+
+        if footnote:
+            create_label(body, footnote, 11, wraplength=380, justify="left").pack(anchor="w", pady=(12, 0))
 
         self.error_lbl = create_label(body, "", 11, color=TONES["red"][0], wraplength=380, justify="left")
         self.error_lbl.pack(anchor="w", pady=(10, 0))
 
         buttons = ctk.CTkFrame(body, fg_color="transparent")
         buttons.pack(fill="x", pady=(10, 0))
-        create_button(buttons, confirm_text, self.confirm, confirm_style, width=130).pack(side="right")
+        self.confirm_btn = create_button(buttons, confirm_text, self.confirm, confirm_style, width=130)
+        self.confirm_btn.pack(side="right")
         create_button(buttons, "Cancel", self.destroy, "secondary", width=110).pack(side="right", padx=10)
 
         self.bind("<Escape>", lambda event: self.destroy())
+        self.update_counter()
         self.transient(parent.winfo_toplevel())
         # Wait a moment before locking focus to the pop-up. Doing it too early fails on some systems.
         self.after(100, self.grab_set)
 
+    def update_counter(self):
+        if self.counter_lbl is None:
+            return
+        box = next(box for box in self.inputs if isinstance(box, ctk.CTkTextbox))
+        length = len(box.get("1.0", "end").strip())
+        too_long = length > self.char_limit
+        self.counter_lbl.configure(text=f"{length} / {self.char_limit}" + ("  –  too long" if too_long else ""),
+                                   text_color=TONES["red"][0] if too_long else MUTED)
+        self.confirm_btn.configure(state="disabled" if too_long else "normal")
+
     def get_values(self):
-        return [box.get("1.0", "end").strip() if isinstance(box, ctk.CTkTextbox) else box.get().strip()
-                for box in self.inputs]
+        # Passwords are kept exactly as typed; other fields have spaces trimmed from the ends.
+        return [box.get("1.0", "end").strip() if isinstance(box, ctk.CTkTextbox)
+                else box.get() if number in self.secret_fields or isinstance(box, ctk.CTkOptionMenu)
+                else box.get().strip()
+                for number, box in enumerate(self.inputs)]
 
     def confirm(self):
         values = self.get_values()

@@ -55,7 +55,7 @@ class UploadPage(ctk.CTkScrollableFrame):
 
         zone_content = ctk.CTkFrame(self.drop_zone, fg_color=INPUT_BG)
         zone_content.place(relx=0.5, rely=0.5, anchor="center")
-        ctk.CTkLabel(zone_content, text="↑", font=("Inter", 26, "bold"), text_color=ACCENT, fg_color="#1c3050",
+        ctk.CTkLabel(zone_content, text="↑", font=("Inter", 26, "bold"), text_color=ACCENT, fg_color="#dbe8fd",
                      width=64, height=64, corner_radius=14).pack()
         self.zone_title_lbl = create_label(zone_content, "", 18, "bold", TEXT)
         self.zone_title_lbl.pack(pady=(16, 0))
@@ -78,7 +78,7 @@ class UploadPage(ctk.CTkScrollableFrame):
         bottom.pack(fill="x", padx=30, pady=(0, 24))
         self.status_lbl = create_label(bottom, "", 12)
         self.status_lbl.pack(side="left")
-        self.analyze_btn = create_button(bottom, "Analyze", self.start_analysis, width=200, height=42, text_color_disabled="#5b6b82")
+        self.analyze_btn = create_button(bottom, "Analyze", self.start_analysis, width=200, height=42, text_color_disabled="#9aa9bf")
         self.analyze_btn.pack(side="right")
 
         self.progress_bar = ctk.CTkProgressBar(select_media_frame, height=6, progress_color=PRIMARY, fg_color=INPUT_BG)
@@ -104,7 +104,7 @@ class UploadPage(ctk.CTkScrollableFrame):
 
     def draw_drop_zone_border(self, event):
         self.drop_zone.delete("border")
-        self.drop_zone.create_rectangle(1, 1, event.width - 2, event.height - 2, outline="#3b567b", dash=(8, 4), tags="border")
+        self.drop_zone.create_rectangle(1, 1, event.width - 2, event.height - 2, outline="#9db6dc", dash=(8, 4), tags="border")
 
     def reset(self):
         self.selected_file = None

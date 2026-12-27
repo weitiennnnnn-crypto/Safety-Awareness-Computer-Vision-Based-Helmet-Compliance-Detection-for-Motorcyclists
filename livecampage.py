@@ -25,7 +25,7 @@ class LiveCamPage(ctk.CTkScrollableFrame):
 
         self.alert_image = ctk.CTkImage(light_image=Image.open(ALERT_TRI_PATH), size=(24, 24))
 
-        create_page_header(self, "SAFETY AWARENESS", "Live camera", "Monitor helmet compliance in real time.")
+        create_page_header(self, "SAFETY AWARENESS", "Live camera", "Demonstration only. Nothing here is captured, uploaded or saved. Use Upload Image/Video for analysis.")
         self.create_feed_bar()
         self.create_main_section()
         self.create_alert_banner()

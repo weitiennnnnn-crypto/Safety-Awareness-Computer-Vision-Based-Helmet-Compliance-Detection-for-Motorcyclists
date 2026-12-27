@@ -18,12 +18,12 @@ class CTkDatePicker(ctk.CTkFrame):
         Initializes the date entry, calendar button, popup, and other related components.
         """
 
-        super().__init__(master, fg_color="#0d1522", height=28, **kwargs)
+        super().__init__(master, fg_color="#f5f8fd", height=28, **kwargs)
 
-        self.date_entry = ctk.CTkEntry(self, placeholder_text=placeholder_text, font=("Inter", 12, "normal"), fg_color="#0d1522", height=25, border_width=0, text_color="white", placeholder_text_color="white", corner_radius=8, state="disabled")
+        self.date_entry = ctk.CTkEntry(self, placeholder_text=placeholder_text, font=("Inter", 12, "normal"), fg_color="#f5f8fd", height=25, border_width=0, text_color="black", placeholder_text_color="white", corner_radius=8, state="disabled")
         self.date_entry.grid(row=0, column=0, sticky="ew", padx=5, pady=5)
 
-        self.calendar_button = ctk.CTkButton(self, text="", image=ctk.CTkImage(light_image=Image.open(TRI_DOWN_PATH), dark_image=Image.open(TRI_DOWN_PATH)), height=28, width=25, command=self.open_calendar, fg_color="#0d1522", font=("Inter", 12, "normal"), hover_color="#1b293d")
+        self.calendar_button = ctk.CTkButton(self, text="", image=ctk.CTkImage(light_image=Image.open(TRI_DOWN_PATH), dark_image=Image.open(TRI_DOWN_PATH)), height=28, width=25, command=self.open_calendar, fg_color="#f5f8fd", font=("Inter", 12, "normal"), hover_color="#dbe8fd")
         self.calendar_button.grid(row=0, column=1, sticky="ew", pady=5)
 
         self.popup = None
@@ -114,7 +114,7 @@ class CTkDatePicker(ctk.CTkFrame):
                 self.current_month -= 1
 
         # Month and Year Selector
-        month_label = ctk.CTkLabel(self.calendar_frame, text=f"{calendar.month_name[self.current_month].capitalize()}, {self.current_year}")
+        month_label = ctk.CTkLabel(self.calendar_frame, text=f"{calendar.month_name[self.current_month].capitalize()}, {self.current_year}", font=("Inter", 12, "bold"), text_color="black")
         month_label.grid(row=0, column=1, columnspan=5)
 
         if self.allow_change_month:
@@ -127,7 +127,7 @@ class CTkDatePicker(ctk.CTkFrame):
         # Days of the week header
         days = [calendar.day_name[i][:3].capitalize() for i in range(7)]
         for i, day in enumerate(days):
-            lbl = ctk.CTkLabel(self.calendar_frame, text=day)
+            lbl = ctk.CTkLabel(self.calendar_frame, text=day, font=("Inter", 12, "bold"), text_color="black")
             lbl.grid(row=1, column=i)
 
         # Days in month

@@ -41,14 +41,29 @@ def validate_manual_count(values):
 
 
 def validate_note(values):
-    if not values[0]:
-        return "Note cannot be empty."
-    if len(values[0]) > 255:
-        return "Notes are limited to 255 characters."
+    reason, text = values
+    if reason == "Other" and not text:
+        return "Describe the reason in the note when you choose Other."  # M37
+    if len(text) > database.NOTE_LIMIT:
+        return f"Notes are limited to {database.NOTE_LIMIT} characters."  # M38
     return None
 
 
-def validate_file_name(values, old_name):
+def note_caption(reason):
+    return "Note *" if reason == "Other" else "Note (optional)"
+
+
+def ask_note(parent, title, reason, text):
+    """Add/Edit note: a reason, plus text (required only for Other) with a live character counter."""
+    return ask_dialog(parent, title=title,
+                      message="Choose why you are writing this note. Add details if needed.",
+                      fields=[("Reason *", reason), (note_caption(reason), text)],
+                      option_fields={0: database.NOTE_REASONS}, multiline=True, char_limit=database.NOTE_LIMIT,
+                      on_option_change=lambda dialog, choice: dialog.captions[1].configure(text=note_caption(choice)),
+                      validate=validate_note)
+
+
+def validate_file_name(values, old_name, media_id=None):
     file_name = values[0]
     old_extension = os.path.splitext(old_name)[1].lower()
     if not file_name:
@@ -57,6 +72,8 @@ def validate_file_name(values, old_name):
         return "File names are limited to 255 characters."
     if os.path.splitext(file_name)[1].lower() != old_extension:
         return f"Keep the {old_extension} extension."
+    if database.file_name_taken(file_name, media_id):
+        return "Another record already has this file name. Choose a different name."
     return None
 
 
@@ -252,12 +269,14 @@ class RecordsTab(ctk.CTkFrame):
             create_label(cell, caption, 11).pack(anchor="w")
 
         create_label(card, "Detection events", 15, "bold", TEXT).pack(anchor="w", padx=24, pady=(24, 6))
-        events_table = Table(card, ["Event", "Time", "Riders", "Helmet", "No helmet", "Rate", "Risk"],
+        events_table = Table(card, ["Event", "Time", "Motorcyclists", "Helmet", "No helmet", "Rate", "Risk"],
                              weights=[1, 2, 1, 1, 1, 1, 1], row_height=30)
         events_table.pack(fill="x", padx=16)
         events_table.set_rows([self.event_row(event) for event in database.event_rows(record)])
 
-        create_label(card, "Snapshots", 15, "bold", TEXT).pack(anchor="w", padx=24, pady=(24, 6))
+        create_label(card, "Detected motorcyclists", 15, "bold", TEXT).pack(anchor="w", padx=24, pady=(24, 0))
+        create_label(card, "Check each detection. Change its status or remove it if the system got it wrong.", 12
+                     ).pack(anchor="w", padx=24, pady=(2, 8))
         self.render_snapshots(card, record)
 
     def event_row(self, event):
@@ -273,7 +292,7 @@ class RecordsTab(ctk.CTkFrame):
         grid.pack(fill="x", padx=18, pady=(0, 20))
         grid.grid_columnconfigure((0, 1), weight=1, uniform="snapshot")
         if not record["detections"]:
-            create_label(grid, "No snapshots for this record.", 12).grid(row=0, column=0, sticky="w", padx=6)
+            create_label(grid, "No motorcyclists detected in this record.", 12).grid(row=0, column=0, sticky="w", padx=6)
             return
 
         # Riders without a helmet first, since those are the ones worth checking.
@@ -324,6 +343,13 @@ class RecordsTab(ctk.CTkFrame):
 
         counts = database.record_counts(self.selected)
         manual = self.selected["manual_count"]
+        if (manual["motorcyclists"], manual["compliant"]) != (counts["total"], counts["compliant"]):
+                       # The system and the actual count disagree: remind the user to review, and to explain it in Notes.
+            banner = ctk.CTkFrame(card, fg_color=TONES["amber"][1], corner_radius=8)
+            banner.pack(fill="x", padx=24, pady=(0, 12))
+            create_label(banner, "AI detection is not always accurate. Please review the detected motorcyclists and correct them manually if needed. You can explain the difference in a note below.",
+                         12, color=TONES["amber"][0], wraplength=550, justify="left", anchor="w"
+                         ).pack(side="left", fill="x", expand=True, padx=16, pady=10)
         table = Table(card, ["Source", "Motorcyclists", "Compliant", "Compliance rate"])
         table.pack(fill="x", padx=16)
         table.set_rows([
@@ -356,7 +382,13 @@ class RecordsTab(ctk.CTkFrame):
         for note in self.selected["notes"]:
             note_box = ctk.CTkFrame(card, fg_color=INPUT_BG, corner_radius=10)
             note_box.pack(fill="x", padx=24, pady=(0, 16))
-            create_label(note_box, note["text"], 13, color=TEXT, wraplength=560, justify="left").pack(anchor="w", padx=20, pady=(16, 4))
+            tone = "neutral" if note["reason"] == "Other" else "amber"
+            badge = create_badge(note_box, note["reason"], tone, width=0)
+            badge.configure(padx=10)
+            badge.pack(anchor="w", padx=20, pady=(16, 0))
+            if note["text"]:
+                create_label(note_box, note["text"], 13, color=TEXT, wraplength=560, justify="left").pack(anchor="w", padx=20, pady=(8, 0))
+            ctk.CTkFrame(note_box, height=4, fg_color="transparent").pack()
             create_label(note_box, f"{note['author']}  ·  {note['date']:%d %b %Y}", 11).pack(anchor="w", padx=20)
             buttons = ctk.CTkFrame(note_box, fg_color="transparent")
             buttons.pack(fill="x", padx=20, pady=(8, 16))
@@ -399,17 +431,17 @@ class RecordsTab(ctk.CTkFrame):
         self.show_selected()
 
     def add_note(self):
-        values = ask_dialog(self, title="Add note", fields=[("Note *", "")], multiline=True, validate=validate_note)
+        values = ask_note(self, "Add note", database.NOTE_REASONS[0], "")
         if values is None:
             return
-        database.add_note(self.selected, values[0], self.controller.current_user)
+        database.add_note(self.selected, values[0], values[1], self.controller.current_user)
         self.show_selected()
 
     def edit_note(self, note):
-        values = ask_dialog(self, title="Edit note", fields=[("Note *", note["text"])], multiline=True, validate=validate_note)
+        values = ask_note(self, "Edit note", note["reason"], note["text"])
         if values is None:
             return
-        database.update_note(note, values[0])
+        database.update_note(self.selected, note, values[0], values[1])
         self.show_selected()
 
     def delete_note(self, note):
@@ -422,7 +454,7 @@ class RecordsTab(ctk.CTkFrame):
         record = self.selected
         values = ask_dialog(self, title="Rename file", message="Required · Up to 255 characters · Keep the file extension",
                             fields=[("File name *", record["file_name"])],
-                            validate=lambda values: validate_file_name(values, record["file_name"]))
+                            validate=lambda values: validate_file_name(values, record["file_name"], record["id"]))
         if values is None:
             return
         database.update_record(record, values[0])
