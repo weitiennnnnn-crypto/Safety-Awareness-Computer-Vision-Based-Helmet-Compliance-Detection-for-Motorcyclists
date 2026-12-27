@@ -117,8 +117,8 @@ class LoginPage(ctk.CTkScrollableFrame):
         self.message.show("Admin account created. Enter your password to log in.", "green")
 
     def create_private_reporting_section(self):
-        create_label(self, "PRIVATE REPORTING", 10, "bold", ACCENT).pack()
         create_label(self, "Live Camera and Upload remain available without signing in.", 12).pack(pady=(4, 24))
+        create_label(self, "", 10, "bold", ACCENT).pack()
 
     def login(self):
         if self.is_locked:
