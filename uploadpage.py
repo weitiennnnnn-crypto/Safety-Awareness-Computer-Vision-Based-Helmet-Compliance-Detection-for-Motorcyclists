@@ -69,8 +69,7 @@ class UploadPage(ctk.CTkScrollableFrame):
         create_label(select_media_frame, "SUPPORTED FORMATS", 10, "bold").pack(anchor="w", padx=30)
         formats = ctk.CTkFrame(select_media_frame, fg_color="transparent")
         formats.pack(anchor="w", padx=30, pady=(8, 0))
-        create_badge(formats, "JPG  /  JPEG  /  PNG", "neutral", width=200).pack(side="left", padx=(0, 12))
-        create_badge(formats, "MP4", "neutral", width=80).pack(side="left")
+        create_badge(formats, "JPG  /  JPEG  /  PNG  /  MP4", "neutral", width=180).pack(side="left", padx=(0, 12))
 
         create_separator(select_media_frame, fill="x", padx=30, pady=24)
 
