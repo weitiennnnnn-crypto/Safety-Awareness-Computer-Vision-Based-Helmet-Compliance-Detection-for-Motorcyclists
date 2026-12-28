@@ -28,7 +28,7 @@ from config import (CONFIDENCE_THRESHOLD, FRAME_STEP, HELMET_CLASS, HELMET_CONFI
                     PEOPLE_CONFIDENCE, PEOPLE_IMAGE_SIZE, PEOPLE_MODEL_PATH, PERSON_CLASS, RIDING_CLASS,
                     RIDING_MODEL_PATH)
 
-# File limits from BR7. These are rules of the system, not saved data, so they stay in code.
+#File limits from BR7. These are rules of the system, not saved data, so they stay in code.
 IMAGE_TYPES = {".jpg", ".jpeg", ".png"}
 VIDEO_TYPES = {".mp4"}
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -36,11 +36,11 @@ MAX_VIDEO_BYTES = 50 * 1024 * 1024
 MAX_VIDEO_SECONDS = 120
 EVENT_SECONDS = 10
 
-# BR1: a person is on a motorbike when at least this share of their box overlaps it.
+#BR1: a person is on a motorbike when at least this share of their box overlaps it.
 MIN_BIKE_OVERLAP = 0.1
 # Riding check: at least this share of the person's box must be inside a riding area.
 MIN_INSIDE_RIDING_AREA = 0.5
-# Riding check, second way: a seated rider's box ends above the bottom of the bike (their feet are
+#Riding check, second way: a seated rider's box ends above the bottom of the bike (their feet are
 # on the footrest, the bike's wheels touch the road), and the middle of the rider is over the bike.
 # Someone standing beside a parked bike has their feet on the road, level with the wheels.
 SEATED_MARGIN = 0.05
@@ -49,9 +49,9 @@ SEATED_MARGIN = 0.05
 HEAD_REGION_TOP = -0.1
 HEAD_REGION_BOTTOM = 0.35
 # Uploads: the close-up cut around each rider's head for the helmet check (BR2).
-HEAD_CROP_SIDE = 0.15    # extra width on each side, as a share of the rider's box width
-HEAD_CROP_ABOVE = 0.15   # extra height above the box, because helmets stick out above it
-HEAD_CROP_BOTTOM = 0.45  # the close-up ends this far down the rider's box (head and shoulders)
+HEAD_CROP_SIDE = 0.15    #extra width on each side, as a share of the rider's box width
+HEAD_CROP_ABOVE = 0.15   #extra height above the box, because helmets stick out above it
+HEAD_CROP_BOTTOM = 0.45  #the close-up ends this far down the rider's box (head and shoulders)
 
 # Box colours (OpenCV uses blue, green, red order). They match the app's green, red and blue.
 GREEN = (162, 213, 74)
